@@ -3,6 +3,19 @@
 App Android nhỏ để **ảnh chụp từ Nikon Z30 tự động về điện thoại** qua Wi-Fi (PTP/IP, TCP 15740).
 Viết mới bằng Kotlin + Compose, không quảng cáo, không telemetry, APK ~2,3 MB.
 
+## Tải APK
+
+APK đã build sẵn nằm ngay trong repo (không cần build lại):
+
+| File | Kích thước | SHA-256 |
+|---|---|---|
+| `Z30Auto-0.1.0.apk` | 2,27 MB | `a121c483c3c432e6c519c98b1b1c19cb7772f05057fe817a4a3c257250aca04e` |
+
+- Cài trực tiếp: tải file → mở trên điện thoại → cho phép "Cài từ nguồn không xác định".
+- Yêu cầu Android 10+ (API 29), targetSdk 36.
+- Khi có bản mới: build `bash release.sh`, copy APK vào gốc repo và `git add -f <tên>.apk`
+  (`*.apk` nằm trong `.gitignore` nên phải dùng `-f`).
+
 ## Tính năng
 
 - Kết nối PTP/IP: `Init_Command` → `Init_Event` → `OpenSession`, hiển thị model / serial / firmware / pin.
