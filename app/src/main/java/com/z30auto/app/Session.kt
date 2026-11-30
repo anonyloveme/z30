@@ -1,6 +1,8 @@
 package com.z30auto.app
 
 import android.content.Context
+import com.z30auto.app.net.CameraFinder
+import com.z30auto.app.net.WifiJoiner
 import com.z30auto.app.ptp.PtpIpClient
 import com.z30auto.app.store.FileLedger
 import com.z30auto.app.store.MediaStoreSink
@@ -36,6 +38,13 @@ object Session {
         val chunkSize: Int = PullEngine.DEFAULT_CHUNK,
         val filter: SyncFilter = SyncFilter(),
         val filtered: Int = 0,
+        val discovering: Boolean = false,
+        val host: String = "",
+        val autoDiscover: Boolean = true,
+        val autoWifi: Boolean = false,
+        val autoBoot: Boolean = false,
+        val ssidPrefix: String = "NIKON",
+        val wifiPass: String = "",
     ) {
         val progress: Float
             get() = if (currentTotal <= 0L) 0f else (currentDone.toFloat() / currentTotal.toFloat()).coerceIn(0f, 1f)
@@ -104,7 +113,17 @@ object Session {
     }
 
     fun loadSettings(context: Context) {
-        _ui.update { it.copy(chunkSize = chunkSize(context), filter = filter(context)) }
+        _ui.update {
+            it.copy(
+                chunkSize = chunkSize(context),
+                filter = filter(context),
+                autoDiscover = autoDiscover(context),
+                autoWifi = autoWifi(context),
+                autoBoot = autoBoot(context),
+                ssidPrefix = ssidPrefix(context),
+                wifiPass = wifiPass(context),
+            )
+        }
     }
 
     /** GUID ổn định cho thiết bị này — Nikon Z đời mới pairing theo GUID. */
@@ -180,6 +199,84 @@ object Session {
         _ui.update { it.copy(connected = false, status = "Mất kết nối, đang thử lại…") }
     }
 
+    // ------------------------------------------------------- tự động hoá
+
+    fun autoDiscover(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_DISCOVER, true)
+
+    fun setAutoDiscover(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_DISCOVER, on).apply()
+        _ui.update { it.copy(autoDiscover = on) }
+    }
+
+    fun autoWifi(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_WIFI, false)
+
+    fun setAutoWifi(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_WIFI, on).apply()
+        _ui.update { it.copy(autoWifi = on) }
+    }
+
+    fun autoBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_BOOT, false)
+
+    fun setAutoBoot(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_BOOT, on).apply()
+        _ui.update { it.copy(autoBoot = on) }
+    }
+
+    fun ssidPrefix(context: Context): String = prefs(context).getString(KEY_SSID, "NIKON") ?: "NIKON"
+
+    fun setSsidPrefix(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_SSID, value).apply()
+        _ui.update { it.copy(ssidPrefix = value) }
+    }
+
+    fun wifiPass(context: Context): String = prefs(context).getString(KEY_WIFI_PASS, "") ?: ""
+
+    fun setWifiPass(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_WIFI_PASS, value).apply()
+        _ui.update { it.copy(wifiPass = value) }
+    }
+
+    /** Dò máy ảnh trong LAN (mDNS + quét 15740) và lưu IP tìm được. Trả về IP hoặc null. */
+    suspend fun discover(context: Context): String? = withContext(Dispatchers.IO) {
+        _ui.update { it.copy(discovering = true) }
+        setStatus("Đang tìm máy ảnh trong mạng…")
+        try {
+            val found = CameraFinder.find(context, stableGuid(context), log = { log(it) })
+            if (found != null) {
+                saveHost(context, found.host)
+                _ui.update { it.copy(host = found.host, discovering = false) }
+                setStatus("Tìm thấy ${found.model} · ${found.host} (${found.via})")
+                found.host
+            } else {
+                _ui.update { it.copy(discovering = false) }
+                setStatus("Không tìm thấy máy ảnh — kiểm tra Wi-Fi rồi thử lại")
+                null
+            }
+        } catch (e: Exception) {
+            _ui.update { it.copy(discovering = false) }
+            log("dò lỗi: ${e.javaClass.simpleName}: ${e.message}")
+            setStatus("Dò thất bại: ${e.message}")
+            null
+        }
+    }
+
+    /** Tự nối Wi-Fi máy ảnh (nếu đã bật + có mật khẩu). Trả về true nếu đang dùng mạng máy ảnh. */
+    suspend fun joinCameraWifi(context: Context): Boolean {
+        if (!autoWifi(context)) return false
+        val ssid = ssidPrefix(context)
+        val pass = wifiPass(context)
+        if (pass.isBlank()) {
+            log("chưa có mật khẩu Wi-Fi máy ảnh — bỏ qua tự nối")
+            return false
+        }
+        val joined = WifiJoiner.join(context, ssid, pass) { log(it) } ?: return false
+        joined.gateway?.takeIf { it.isNotBlank() }?.let { gw ->
+            saveHost(context, gw)
+            _ui.update { it.copy(host = gw) }
+        }
+        return true
+    }
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private const val PREFS = "z30auto"
@@ -187,4 +284,9 @@ object Session {
     private const val KEY_GUID = "guid"
     private const val KEY_CHUNK = "chunk"
     private const val KEY_FILTER = "filter"
+    private const val KEY_AUTO_DISCOVER = "auto_discover"
+    private const val KEY_AUTO_WIFI = "auto_wifi"
+    private const val KEY_AUTO_BOOT = "auto_boot"
+    private const val KEY_SSID = "ssid_prefix"
+    private const val KEY_WIFI_PASS = "wifi_pass"
 }

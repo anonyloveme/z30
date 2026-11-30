@@ -9,7 +9,7 @@ APK đã build sẵn nằm ngay trong repo (không cần build lại):
 
 | File | Kích thước | SHA-256 |
 |---|---|---|
-| `Z30Auto-0.1.0.apk` | 2,27 MB | `a121c483c3c432e6c519c98b1b1c19cb7772f05057fe817a4a3c257250aca04e` |
+| `Z30Auto-0.2.0.apk` | 2,33 MB | `ed23e01fe9022fc4de625aaef62d5b8e8759e1cbc442d6b6b0d9203bb9c35ad9` |
 
 - Cài trực tiếp: tải file → mở trên điện thoại → cho phép "Cài từ nguồn không xác định".
 - Yêu cầu Android 10+ (API 29), targetSdk 36.
@@ -17,6 +17,13 @@ APK đã build sẵn nằm ngay trong repo (không cần build lại):
   (`*.apk` nằm trong `.gitignore` nên phải dùng `-f`).
 
 ## Tính năng
+
+### Tự động hoàn toàn (không cần nhập gì)
+- **Tự dò IP máy ảnh**: mDNS `_ptp._tcp` + quét TCP 15740 song song 254 địa chỉ trong mạng → tự lưu IP.
+- **Tự nối Wi-Fi máy ảnh**: `WifiNetworkSpecifier` nối AP `NIKON…` bằng SSID + mật khẩu, và buộc traffic đi qua mạng của máy ảnh.
+- **Tự chạy lại**: `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` + tự bật khi mở app (Android 15+ chặn bật nền từ lúc khởi động máy → app để một thông báo "Mở app để bật nhận ảnh").
+
+### Nhận ảnh
 
 - Kết nối PTP/IP: `Init_Command` → `Init_Event` → `OpenSession`, hiển thị model / serial / firmware / pin.
 - Liệt kê thẻ nhớ (`GetStorageIDs`, `GetObjectHandles`, `GetObjectInfo`).

@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.z30auto.app.MainActivity
 import com.z30auto.app.Session
+import com.z30auto.app.net.WifiJoiner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,11 +59,29 @@ class AutoPullService : Service() {
             var backoff = 2_000L
             var firstPass = true
             var lastEventScan = 0L
+            var lastDiscoverAttempt = 0L
+
+            if (Session.autoWifi(applicationContext)) {
+                Session.joinCameraWifi(applicationContext)
+            }
+
             while (active) {
                 try {
                     val ctx = applicationContext
                     val host = Session.savedHost(ctx)
-                    var client = Session.ensureConnected(ctx, host)
+                    val client = try {
+                        Session.ensureConnected(ctx, host)
+                    } catch (e: Exception) {
+                        // Không nối được IP đã lưu → tự dò lại trong LAN (nếu bật), tránh dò liên tục.
+                        val now = System.currentTimeMillis()
+                        val canDiscover = Session.autoDiscover(ctx) && now - lastDiscoverAttempt > DISCOVER_COOLDOWN_MS
+                        if (!canDiscover) throw e
+                        lastDiscoverAttempt = now
+                        Session.log("không kết nối được $host — dò máy ảnh trong mạng")
+                        Session.dropConnection()
+                        val found = Session.discover(ctx) ?: throw e
+                        Session.ensureConnected(ctx, found)
+                    }
 
                     // Ưu tiên hỏi event của Nikon (0x90C7) để bắt ảnh mới nhanh; poll 4s làm lưới an toàn.
                     val events = runCatching { client.nikonGetEvents() }.getOrDefault(emptyList())
@@ -116,6 +135,7 @@ class AutoPullService : Service() {
 
     private fun stopSync() {
         active = false
+        runCatching { WifiJoiner.release(this) }
         job?.cancel()
         job = null
         Session.setServiceRunning(false)
@@ -185,8 +205,31 @@ class AutoPullService : Service() {
         const val ACTION_STOP = "com.z30auto.app.action.STOP"
         private const val CHANNEL_ID = "sync"
         private const val NOTIF_ID = 1001
+        private const val NOTIF_ID_BOOT = 1002
         private const val POLL_INTERVAL_MS = 4_000L
         private const val EVENT_POLL_MS = 1_000L
+        private const val DISCOVER_COOLDOWN_MS = 30_000L
+
+        /** Android 15+ chặn bật foreground service từ lúc khởi động máy → nhắc người dùng mở app. */
+        fun notifyNeedsOpen(context: Context) {
+            runCatching {
+                createChannel(context)
+                val open = PendingIntent.getActivity(
+                    context, 0,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                val n = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Z30 Auto")
+                    .setContentText("Mở app để bật nhận ảnh tự động")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIF_ID_BOOT, n)
+            }
+        }
 
         fun createChannel(context: Context) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

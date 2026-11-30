@@ -208,6 +208,7 @@ def handle_ptp(addr, sock):
                     respond(out, txn, 0x2019)
                     continue
                 f = files[h - 1]
+                print(f"[get] {f['name']} @{offset} +{maximum}", flush=True)
                 with LOCK:
                     if STATE["fault_count"] > 0:
                         maximum = max(1, int(maximum * STATE["fault_percent"] / 100))

@@ -295,9 +295,25 @@ Camera giả trả lời: Init_Command/Init_Event, OpenSession, GetDeviceInfo (m
 
 ## 16. Việc còn lại (chưa làm)
 
+- [x] **Tự dò IP** (`net/DiscoveryPlan.kt`, `SubnetScan.kt`, `CameraFinder.kt`): mDNS `_ptp._tcp`/`_ptpip._tcp` + quét TCP 15740 song song 48 luồng, sắp host theo khoảng cách tới IP máy; kiểm chứng bằng Init_Command thật.
+- [x] **Tự nối Wi-Fi** (`net/WifiJoiner.kt`): `WifiNetworkSpecifier` + `bindProcessToNetwork`, gateway lấy từ LinkProperties; quyền `NEARBY_WIFI_DEVICES` (33+) / `ACCESS_FINE_LOCATION` (≤32).
+- [x] **Tự chạy** (`BootReceiver.kt`): BOOT_COMPLETED, MY_PACKAGE_REPLACED, QUICKBOOT_POWERON + tự bật khi mở app (MainScreen `LaunchedEffect`); Android 15+ chặn dataSync-FGS từ boot → rơi về thông báo "Mở app để bật nhận ảnh" (`AutoPullService.notifyNeedsOpen`).
 - [ ] **Test với Z30 thật** (mục §15) — việc duy nhất còn lại về tính năng; cần thiết bị.
 - [ ] USB-C transport (PTP qua USB host) — chưa làm, cần máy thật để đối chiếu; Wi-Fi đã đủ nhanh cho JPEG/NEF.
 - [ ] Thông báo riêng "vừa lưu ảnh mới" (hiện đã có notification foreground hiển thị số file mới).
+
+## 16b. Bài học MediaStore (đừng lặp lại)
+
+- Từ Android 11, `ContentResolver.delete()` chỉ **đưa file vào thùng rác**, dòng trong bảng `files` vẫn giữ `_data`.
+  Insert lại đúng tên đó → `SQLiteConstraintException: UNIQUE constraint failed: files._data`
+  → `save()` ném lỗi, sổ ghi không có dòng mới, app **tải lại file đó mãi** và sinh ra `TÊN (1).JPG`, `(2)`…
+- Cách xử lý trong `MediaStoreSink`: xoá 2 lượt (lượt 2 xoá vĩnh viễn dòng đang ở thùng rác) rồi mới insert;
+  query phải kèm `QUERY_ARG_MATCH_TRASHED/MATCH_PENDING = MATCH_INCLUDE` mới thấy dòng ẩn.
+- Query của app **chỉ thấy dòng do chính package tạo**. Dòng do bản release (`com.z30auto.app`) tạo thì bản debug
+  (`com.z30auto.app.debug`) không thấy → không dọn được. Vì vậy harness phải:
+  `adb root` + `content delete --uri content://media/external/file --where "_data LIKE '%/Z30Auto/%'"` + `uninstall` bản release.
+- Ô lọc/`Chunk` dùng `Row` thường sẽ bị Compose bóp còn ~10dp (chữ "Video" dựng đứng); dùng
+  `Modifier.horizontalScroll` + `contentPadding` nhỏ cho chip.
 
 ## 17. Môi trường tự kiểm thử (đã chạy PASS)
 
@@ -307,7 +323,7 @@ Camera giả trả lời: Init_Command/Init_Event, OpenSession, GetDeviceInfo (m
 | Harness | `_aerocam/test/selftest.sh` (bản repo: `z30auto/tools/`) | build → emulator → camera giả → cài app → bật service → chụp + fault → md5 + ledger + crash |
 | Ảnh | `_aerocam/test/selftest_screen.png` | màn hình app sau khi test |
 
-Lần chạy gần nhất (`selftest_run11.log`): **13/13 PASS** — 3 file đồng bộ ban đầu, thêm 2 kiểu chụp (1 kiểu có fault 40% ×2 để test resume), **md5 khớp cả 5 file**, ledger 5/5, không còn part file, không crash. Logcat xác nhận event: `camera báo event: 0x4002, 0x4002, 0x4002`.
+Lần chạy gần nhất (`selftest_run16.log`): **18/18 PASS** (thêm tự dò IP + BootReceiver) — 3 file đồng bộ ban đầu, thêm 2 kiểu chụp (1 kiểu có fault 40% ×2 để test resume), **md5 khớp cả 5 file**, ledger 5/5, không còn part file, không crash. Logcat xác nhận event: `camera báo event: 0x4002, 0x4002, 0x4002`.
 
 Chạy lại: `bash /g/Z30_APP/_aerocam/test/selftest.sh` (exit code = số mục FAIL).
 
@@ -316,7 +332,9 @@ Chạy lại: `bash /g/Z30_APP/_aerocam/test/selftest.sh` (exit code = số mụ
 - `MSYS_NO_PATHCONV=1` thì các công cụ Windows (`curl -o`, `python`) **không hiểu** đường dẫn `/g/...` → phải dùng `G:/...`; còn `taskkill` phải viết `/F /PID` (không phải `//F`) vì đã tắt path conversion.
 - `adb shell` **đọc stdin**: trong `while read ... done < file` phải thêm `< /dev/null` cho mọi lệnh adb, nếu không vòng lặp dừng sau 1 dòng.
 - Service `exported=false` ⇒ `adb shell am start-foreground-service` bị `Permission Denial`. Đã thêm `app/src/debug/AndroidManifest.xml` override `exported=true` **chỉ cho bản debug** để test tự động; bản release vẫn đóng.
-- Số liệu từ Windows (`python print`) có `` → ghi file bằng `newline='
-'` hoặc `tr -d ''` trước khi so sánh.
+- Số liệu từ Windows (`python print`) có `
+` → ghi file bằng `newline='
+'` hoặc `tr -d '
+'` trước khi so sánh.
 - Nếu bản `com.z30auto.app` (release) đang chạy, nó cũng nối vào camera giả và tranh dữ liệu → harness phải `force-stop` nó trước.
 
