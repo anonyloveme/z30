@@ -9,7 +9,7 @@ APK đã build sẵn nằm ngay trong repo (không cần build lại):
 
 | File | Kích thước | SHA-256 |
 |---|---|---|
-| `Z30Auto-0.2.0.apk` | 2,33 MB | `ed23e01fe9022fc4de625aaef62d5b8e8759e1cbc442d6b6b0d9203bb9c35ad9` |
+| `Z30Auto-0.2.0.apk` | 2,33 MB | `a4fbb09e44c8e8562036b9b021c2499738f4d52122497f1274f6088ddf68dc0e` |
 
 - Cài trực tiếp: tải file → mở trên điện thoại → cho phép "Cài từ nguồn không xác định".
 - Yêu cầu Android 10+ (API 29), targetSdk 36.

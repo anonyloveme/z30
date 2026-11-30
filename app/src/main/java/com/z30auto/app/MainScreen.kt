@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -118,9 +119,13 @@ fun MainScreen(modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
+        // Phần trên cuộn được: đủ chỗ cho các ô nhập khi bật "Tự nối Wi-Fi"
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
         Text("Z30 Auto", style = MaterialTheme.typography.headlineSmall)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -264,9 +269,11 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        Spacer(Modifier.height(2.dp))
+        }
+
+        Spacer(Modifier.height(6.dp))
         Text("Log", style = MaterialTheme.typography.labelLarge)
-        Card(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        Card(modifier = Modifier.fillMaxWidth().height(150.dp)) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().padding(8.dp),

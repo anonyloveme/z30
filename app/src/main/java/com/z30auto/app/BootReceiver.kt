@@ -18,7 +18,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action !in HANDLED) return
         if (!Session.autoBoot(context)) return
 
-        Session.log("khởi động lại máy: bật tự động nhận")
+        Session.log("nhận ${action.substringAfterLast('.')} → bật lại tự động nhận")
         val started = runCatching {
             AutoPullService.start(context)
             true

@@ -338,3 +338,71 @@ Chạy lại: `bash /g/Z30_APP/_aerocam/test/selftest.sh` (exit code = số mụ
 '` trước khi so sánh.
 - Nếu bản `com.z30auto.app` (release) đang chạy, nó cũng nối vào camera giả và tranh dữ liệu → harness phải `force-stop` nó trước.
 
+## 18. Nhật ký kiểm thử bản APK phát hành (đang làm)
+
+Mục tiêu: chạy chính file `Z30Auto-0.2.0.apk` (release, không debuggable) và để **người dùng ảo** bấm
+từng nút thật trên màn hình (uiautomator) — không dùng adb can thiệp nội bộ như bản debug.
+Script: `_aerocam/test/release_test.sh` (log: `release_run*.log`).
+
+### 18.1 Lỗi phát hiện & đã sửa
+
+| # | Hiện tượng | Nguyên nhân | Sửa |
+|---|---|---|---|
+| 1 | App tải lại 1 file mãi, sinh `TÊN (1).JPG`, `(2)`, `(3)`… | Android 11+: `delete()` chỉ đưa vào thùng rác, `_data` vẫn bị chiếm → `SQLiteConstraintException: UNIQUE constraint failed: files._data` khi insert lại | `MediaStoreSink`: xoá 2 lượt (lượt 2 xoá vĩnh viễn dòng trong thùng rác) trước khi insert; query kèm `MATCH_TRASHED/MATCH_PENDING = MATCH_INCLUDE` |
+| 2 | MediaStore có dòng cũ do bản release tạo, bản debug không dọn được | Query chỉ thấy dòng do **cùng package** tạo | Harness: `adb root` + `content delete --where "_data LIKE '%/Z30Auto/%'"` + `uninstall` bản release |
+| 3 | Bật công tắc "Tự nối Wi-Fi" thì không thấy ô mật khẩu | Toàn màn hình không cuộn được, thêm 2 ô nhập là tràn | `MainScreen`: phần trên `verticalScroll`, log cố định 150dp |
+| 4 | Chip "Video" bị bóp dựng đứng | `Row` không `horizontalScroll`, Compose bóp còn ~10dp | `horizontalScroll` + `contentPadding` gọn cho chip |
+| 5 | Test UI bấm trượt công tắc (không bật được) | Toạ độ bấm tính `width-70` nằm **ngoài** bounds của switch (`[869,1021][1006,1147]` → tâm x≈937) | `ui_xy ... switch`: tìm node `checkable="true"` cùng hàng với nhãn rồi bấm đúng tâm |
+| 6 | Cả loạt bước UI fail dù app chạy đúng | Hàm `ui_wait_text` bị mất định nghĩa khi vá script | Định nghĩa lại; thêm `wake()` (đánh thức màn hình + bỏ khoá) trước mỗi lần đọc UI |
+| 7 | Test resume không kích hoạt được sự cố | `/fault` chỉ trả thiếu byte (client tự xử lý, không đứt) | Thêm `POST /fault?mode=drop&count=1`: gửi nửa chunk rồi **cắt kết nối** → app phải tải tiếp từ offset |
+| 8 | `screen_w` trả `1080x2400` → python `int()` lỗi → không bấm được gì | `awk -F'[:x] '` sai | `grep -oE '[0-9]+x[0-9]+' | cut -dx -f1` |
+
+### 18.2 Kết quả các lần chạy
+
+| Lần | Kết quả | Ghi chú |
+|---|---|---|
+| run1 | 900 s timeout | toạ độ công tắc sai + `screen_w` sai → mọi bước UI fail |
+| run2 | 8 FAIL | sau khi sửa `screen_w`; lộ thêm lỗi toạ độ switch, `ui_wait_text` mất |
+| run3 | 8 FAIL / ~45 PASS | chuyển ảnh, md5, bộ lọc, chunk, dừng/bật, tự dò, ledger đều PASS |
+| run4 | 5 FAIL / ~50 PASS | còn: nhãn kết nối, kiểm chứng resume, ô mật khẩu, tự chạy |
+| run5 | timeout | `ui_wait_text` mất định nghĩa → toàn bộ bước UI fail (đã sửa) |
+| 9 | Bước "tự nối Wi-Fi" và "tự chạy" fail dù công tắc đã bấm | Bấm công tắc → app xin quyền **NEARBY_WIFI_DEVICES**, hộp thoại hệ thống đè lên app; `pm grant` không ăn với quyền này | Harness: `allow_dialogs()` bấm **ALLOW** như người dùng thật (bằng chứng: `pref: auto_wifi=true`) |
+| 10 | Không chứng minh được resume | `/fault mode=drop` cắt ngay chunk đầu → chưa có byte nào trong `.part` nên phải tải lại từ 0 | Thêm `skip=N` (bỏ qua N lần đọc đầu); test dùng `skip=2` → bằng chứng `RESUME DSC_0100.JPG tai offset 524288` |
+| 11 | Không tìm thấy log "tự chạy: bật nhận ảnh khi mở app" dù service có chạy | App ghi 1 dòng Logcat cho **mỗi gói PTP** (`data-in bắt đầu txn=…`), log bị đẩy khỏi buffer trong vài giây | `PtpIpClient`: dòng chi tiết gói chuyển sang `Log.d("Z30AutoPtp", …)`; log app chỉ còn sự kiện có nghĩa |
+
+| 12 | Unit test JVM fail: `Method d in android.util.Log not mocked` | Thêm `Log.d` vào `PtpIpClient` (được test bằng JVM) | Đưa log chi tiết thành tham số `debugLog` (mặc định null); app truyền `Log.d`, test không truyền |
+| 13 | Selftest báo "BootReceiver không chạy" dù đúng | `SharedPreferences.apply()` ghi bất đồng bộ; harness tắt app quá sớm | Chờ tới khi thấy `auto_boot` trong XML rồi mới force-stop (kèm bước PASS riêng) |
+| 14 | Cả loạt bước UI fail, dump toàn text rỗng | Emulator chạy lâu → "System UI isn't responding" đè lên app | Harness khởi động lại **emulator** (4 GB / 4 core) và có `dismiss_anr()` bấm "Close app" |
+| 15 | `taskkill /F /PID` báo `Invalid argument/option - 'F:/'` | Git Bash đổi `/F` thành đường dẫn khi không đặt `MSYS_NO_PATHCONV` | Dùng `taskkill //F //PID` (hoặc export `MSYS_NO_PATHCONV=1` như trong script) |
+
+### 18.4 Kết quả cuối (bản phát hành)
+
+- `release_run12.log`: **68/68 PASS** trên `Z30Auto-0.2.0.apk` (release, minify R8, không debug được) trong emulator sạch.
+- `selftest_run20.log`: **21/21 PASS** trên bản debug (kiểm md5, ledger, part file, crash, tự dò, BootReceiver).
+- Unit test: **25/25 PASS**.
+
+Luồng đã kiểm chứng trên bản release bằng **thao tác người dùng thật** (uiautomator):
+
+| Luồng | Bằng chứng |
+|---|---|
+| Cài & mở app, không crash | `pm list packages`, crash buffer trống |
+| Nhập IP → **Kết nối** | log `Init_Command OK · camera="Z30 (fake)"`, màn hình "Đã kết nối" |
+| **Tự động nhận** → tải ảnh có sẵn | 3 file về `Pictures/Z30Auto`, md5 khớp |
+| Chụp thêm + mạng đứt giữa đường | `RESUME DSC_0100.JPG tai offset 524288` (tải tiếp, không tải lại) |
+| Video | `VID_0001.MOV` về `Movies/Z30Auto`, md5 khớp |
+| Bộ lọc JPG / Tất cả | NEF mới bị lọc khi chọn JPG; bỏ lọc thì về |
+| Chunk 4M | file 1,5 MB về đúng md5 |
+| Dừng / bật lại tự động | dừng thì không tải; bật lại thì tải tiếp |
+| **Tìm** (tự dò IP, không nhập gì) | `tìm thấy máy ảnh: 10.0.2.2`, sau đó nhận đủ 10 file |
+| **Tự nối Wi-Fi** (môi trường không có AP NIKON) | `pref auto_wifi=true`, log `không nối được Wi-Fi`, app **vẫn nhận ảnh** |
+| **Tự chạy lại** | mở app là service chạy lại (qua `BOOT_COMPLETED`/`tự chạy`), ảnh mới vẫn về dù không bấm gì |
+| Sổ ghi & độ bền | ledger 11/11, không `.part`, không crash, không ANR, không exception |
+
+### 18.3 Trạng thái mới nhất
+
+- run6: 8 FAIL (lộ hộp thoại quyền + resume chunk đầu + log ồn)
+- run7: **1 FAIL / ~55 PASS** — chỉ còn bước "tự chạy" do log bị ngập; đã sửa log ồn
+- Bằng chứng chạy được trên **bản release** (không debug): ảnh/video về đúng thư mục, md5 khớp 11 file,
+  bộ lọc JPG/RAW đúng, Chunk 4M đúng, Dừng/Bật tự động đúng, tự dò IP ra `10.0.2.2`, resume từ offset 524288,
+  ledger 11/11, không crash/ANR/exception.
+

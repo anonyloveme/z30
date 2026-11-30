@@ -73,6 +73,8 @@ def reset():
         STATE["events"].clear()
         STATE["fault_percent"] = 0
         STATE["fault_count"] = 0
+        STATE["drop_next"] = 0
+        STATE["drop_skip"] = 0
 
 
 # --------------------------------------------------------------- PTP helpers
@@ -216,6 +218,22 @@ def handle_ptp(addr, sock):
                         print(f"[ptp] FAULT: trả {maximum}B cho {f['name']} @{offset}", flush=True)
                 chunk = f["data"][offset:offset + maximum]
                 with LOCK:
+                    if STATE["drop_next"] > 0 and STATE["drop_skip"] > 0:
+                        STATE["drop_skip"] -= 1     # bỏ qua N lần đọc đầu để app kịp ghi .part
+                        drop = False
+                    else:
+                        drop = STATE["drop_next"] > 0
+                        if drop:
+                            STATE["drop_next"] -= 1
+                if drop and chunk:
+                    # Test resume: gửi một nửa rồi đóng kết nối (app phải tải tiếp từ offset)
+                    half = len(chunk) // 2
+                    print(f"[ptp] DROP: gửi {half}B rồi cắt kết nối cho {f['name']} @{offset}", flush=True)
+                    with LOCK:
+                        STATE["bytes_served"][f["name"]] = STATE["bytes_served"].get(f["name"], 0) + half
+                    send_data(out, txn, chunk[:half])
+                    raise ConnectionAbortedError("drop để test resume")
+                with LOCK:
                     STATE["bytes_served"][f["name"]] = STATE["bytes_served"].get(f["name"], 0) + len(chunk)
                 send_data(out, txn, chunk)
                 respond(out, txn)
@@ -274,12 +292,17 @@ class Control(BaseHTTPRequestHandler):
             print(f"[ctl] shot {name} ({size}B) -> handle {handle}", flush=True)
             self._json({"ok": True, "handle": handle})
         elif u.path == "/fault":
+            mode = q.get("mode", ["short"])[0]
             percent = int(q.get("percent", ["50"])[0])
             count = int(q.get("count", ["1"])[0])
             with LOCK:
-                STATE["fault_percent"] = percent
-                STATE["fault_count"] = count
-            print(f"[ctl] fault {percent}% x{count}", flush=True)
+                if mode == "drop":
+                    STATE["drop_next"] = count      # cắt kết nối giữa đường (test resume)
+                    STATE["drop_skip"] = int(q.get("skip", ["0"])[0])
+                else:
+                    STATE["fault_percent"] = percent
+                    STATE["fault_count"] = count    # trả thiếu byte (test chịu lỗi)
+            print(f"[ctl] fault mode={mode} {percent}% x{count}", flush=True)
             self._json({"ok": True})
         elif u.path == "/reset":
             reset()

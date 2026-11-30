@@ -36,6 +36,8 @@ class PtpIpClient(
     private val port: Int = PtpIp.DEFAULT_PORT,
     private val computerName: String = "Z30Auto",
     private val log: (String) -> Unit = {},
+    /** Log chi tiết từng gói (chỉ dùng khi chạy trên máy; unit test để mặc định = null). */
+    private val debugLog: ((String) -> Unit)? = null,
 ) : Closeable {
 
     private var cmdSocket: Socket? = null
@@ -278,7 +280,7 @@ class PtpIpClient(
                         val r = PtpReader(body.inputStream())
                         val dataTxn = r.u32()
                         val total = r.u32()
-                        log("data-in bắt đầu txn=$dataTxn total=$total")
+                        debugLog?.invoke("data-in txn=$dataTxn total=$total")
                     }
 
                     PtpIp.PKT_DATA, PtpIp.PKT_END_DATA -> {

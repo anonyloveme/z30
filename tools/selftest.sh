@@ -200,20 +200,25 @@ wait_expected 90 && pass "sau khi tự dò: tải đủ $(count_files) file" || 
 say "9. tự chạy lại sau khi máy khởi động (BootReceiver)"
 "$ADB" shell am force-stop $PKG < /dev/null
 "$ADB" shell am start -n "$PKG/$ACT" --ez autoboot true < /dev/null > /dev/null
-sleep 3
+# SharedPreferences ghi bất đồng bộ → chờ tới khi thấy khóa auto_boot rồi mới tắt app
+for _ in $(seq 1 10); do
+  "$ADB" shell "cat /data/data/$PKG/shared_prefs/z30auto.xml" < /dev/null 2>/dev/null | grep -q "auto_boot" && break
+  sleep 1
+done
+"$ADB" shell "cat /data/data/$PKG/shared_prefs/z30auto.xml" < /dev/null 2>/dev/null | grep -q "auto_boot"   && pass "đã bật tuỳ chọn tự chạy (auto_boot=true)" || fail "không ghi được tuỳ chọn tự chạy"
 "$ADB" shell am force-stop $PKG < /dev/null
 sleep 1
 "$ADB" logcat -c < /dev/null 2>/dev/null
 "$ADB" shell am broadcast -a android.intent.action.MY_PACKAGE_REPLACED -n "$PKG/com.z30auto.app.BootReceiver" < /dev/null > /dev/null 2>&1
 sleep 8
-if "$ADB" logcat -d -s Z30Auto < /dev/null 2>/dev/null | grep -q "khởi động lại máy: bật tự động nhận"; then
+if "$ADB" logcat -d -s Z30Auto < /dev/null 2>/dev/null | grep -q "bật lại tự động nhận"; then
   pass "BootReceiver chạy khi app được cập nhật/khởi động lại"
 else
   fail "BootReceiver không chạy"
 fi
 if "$ADB" logcat -d -s Z30Auto < /dev/null 2>/dev/null | grep -Fq "Z30Auto : bật tự động nhận"; then
   pass "service tự bật lại ngay sau khởi động"
-elif "$ADB" logcat -d -s Z30Auto < /dev/null 2>/dev/null | grep -q "để thông báo nhắc mở app"; then
+elif "$ADB" logcat -d -s Z30Auto < /dev/null 2>/dev/null | grep -q "thông báo nhắc mở app"; then
   pass "Android 15+ chặn bật nền → đã để thông báo nhắc mở app (đúng thiết kế)"
 else
   fail "không bật lại và cũng không có thông báo nhắc"

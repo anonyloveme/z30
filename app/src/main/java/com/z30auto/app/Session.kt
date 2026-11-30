@@ -148,7 +148,11 @@ object Session {
 
             _ui.update { it.copy(busy = true) }
             setStatus("Đang kết nối $host …")
-            val c = PtpIpClient(host = host, log = { log(it) })
+            val c = PtpIpClient(
+                host = host,
+                log = { log(it) },
+                debugLog = { android.util.Log.d("Z30AutoPtp", it) },
+            )
             try {
                 c.connect(stableGuid(context))
                 c.openSession(1)
