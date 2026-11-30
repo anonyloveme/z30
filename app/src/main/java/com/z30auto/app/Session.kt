@@ -52,7 +52,11 @@ object Session {
 
     fun currentClient(): PtpIpClient? = client
 
-    fun log(line: String) = _ui.update { it.copy(log = (it.log + line).takeLast(400)) }
+    fun log(line: String) {
+        // Ghi cả Logcat để debug trên máy thật:  adb logcat -s Z30Auto
+        android.util.Log.i("Z30Auto", line)
+        _ui.update { it.copy(log = (it.log + line).takeLast(400)) }
+    }
 
     fun setStatus(s: String) = _ui.update { it.copy(status = s) }
 

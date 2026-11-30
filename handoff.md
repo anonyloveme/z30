@@ -182,8 +182,10 @@ Property: `0x5001 BatteryLevel`, `0x5003 ImageSize`, `0x5007 Fnumber`, `0x500F E
 - [x] Vòng quét 4 s: `GetStorageIDs` → `GetObjectHandles` → `GetObjectInfo` → tải file mới (ledger chặn file cũ)
 - [x] UI: nút **Tự động nhận / Dừng tự động**, đếm Đã lưu/Bỏ qua/Lỗi, progress từng file
 - [x] **E2E trên emulator**: 3 file (JPG 1,2 MB · NEF 300 KB · MOV 200 KB) — md5 trên máy ảo **khớp tuyệt đối** với dữ liệu gốc
-- [ ] (tuỳ chọn, chưa làm) dùng `NikonGetEvent 0x90C7` để bắt ảnh mới nhanh hơn poll; hiện poll 4 s là đủ
-- [ ] Resume giữa file khi rớt mạng (hiện tải lại file đang dở ở lượt sau)
+- [x] **Event watcher `NikonGetEvent 0x90C7`**: hỏi mỗi 1 s, có `ObjectAdded` (0x4002) là quét ngay; poll 4 s làm lưới an toàn
+- [x] **Resume giữa file**: tải vào `cache/pull/<tên>.<size>.part`, lần sau đọc `part.length()` và `GetPartialObject` tiếp từ offset đó; xong mới đẩy sang MediaStore rồi xoá part
+- [x] Lọc loại file (Tất cả / JPG / RAW / Video) + giới hạn dung lượng (`SyncFilter`, lưu trong prefs)
+- [x] Log cả sang Logcat (`adb logcat -s Z30Auto`) để debug trên máy thật
 
 **P5 — Đóng gói dùng hằng ngày** ✅ (còn test trên máy thật)
 - [x] Settings nhẹ trong màn chính: IP, chunk size (lưu SharedPreferences)
@@ -293,8 +295,28 @@ Camera giả trả lời: Init_Command/Init_Event, OpenSession, GetDeviceInfo (m
 
 ## 16. Việc còn lại (chưa làm)
 
-- [ ] Test với Z30 thật (mục §15) — **quan trọng nhất**, chưa có thiết bị.
-- [ ] Ưu tiên `NikonGetEvent 0x90C7` thay poll; xử lý event ObjectAdded.
-- [ ] Resume file dở (đọc lại phần đã tải bằng offset thay vì tải lại).
-- [ ] Lọc loại file / giới hạn dung lượng, thông báo khi có ảnh mới.
-- [ ] USB-C transport (PTP qua USB host) nếu muốn nhanh hơn Wi-Fi.
+- [ ] **Test với Z30 thật** (mục §15) — việc duy nhất còn lại về tính năng; cần thiết bị.
+- [ ] USB-C transport (PTP qua USB host) — chưa làm, cần máy thật để đối chiếu; Wi-Fi đã đủ nhanh cho JPEG/NEF.
+- [ ] Thông báo riêng "vừa lưu ảnh mới" (hiện đã có notification foreground hiển thị số file mới).
+
+## 17. Môi trường tự kiểm thử (đã chạy PASS)
+
+| Thành phần | Đường dẫn | Việc |
+|---|---|---|
+| Camera giả | `_aerocam/test/fake_camera.py` (bản repo: `z30auto/tools/`) | PTP/IP :15740 + control API :8099 (`/state`, `/shot`, `/fault`, `/reset`) |
+| Harness | `_aerocam/test/selftest.sh` (bản repo: `z30auto/tools/`) | build → emulator → camera giả → cài app → bật service → chụp + fault → md5 + ledger + crash |
+| Ảnh | `_aerocam/test/selftest_screen.png` | màn hình app sau khi test |
+
+Lần chạy gần nhất (`selftest_run11.log`): **13/13 PASS** — 3 file đồng bộ ban đầu, thêm 2 kiểu chụp (1 kiểu có fault 40% ×2 để test resume), **md5 khớp cả 5 file**, ledger 5/5, không còn part file, không crash. Logcat xác nhận event: `camera báo event: 0x4002, 0x4002, 0x4002`.
+
+Chạy lại: `bash /g/Z30_APP/_aerocam/test/selftest.sh` (exit code = số mục FAIL).
+
+### 17.1 Bài học khi viết harness (đừng lặp lại)
+
+- `MSYS_NO_PATHCONV=1` thì các công cụ Windows (`curl -o`, `python`) **không hiểu** đường dẫn `/g/...` → phải dùng `G:/...`; còn `taskkill` phải viết `/F /PID` (không phải `//F`) vì đã tắt path conversion.
+- `adb shell` **đọc stdin**: trong `while read ... done < file` phải thêm `< /dev/null` cho mọi lệnh adb, nếu không vòng lặp dừng sau 1 dòng.
+- Service `exported=false` ⇒ `adb shell am start-foreground-service` bị `Permission Denial`. Đã thêm `app/src/debug/AndroidManifest.xml` override `exported=true` **chỉ cho bản debug** để test tự động; bản release vẫn đóng.
+- Số liệu từ Windows (`python print`) có `` → ghi file bằng `newline='
+'` hoặc `tr -d ''` trước khi so sánh.
+- Nếu bản `com.z30auto.app` (release) đang chạy, nó cũng nối vào camera giả và tranh dữ liệu → harness phải `force-stop` nó trước.
+

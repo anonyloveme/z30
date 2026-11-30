@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Chỉ bản DEBUG: cho phép adb shell khởi động AutoPullService để test tự động. -->
+    <application>
+        <service
+            android:name=".sync.AutoPullService"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

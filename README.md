@@ -13,6 +13,8 @@ Viết mới bằng Kotlin + Compose, không quảng cáo, không telemetry, APK
 - Ghi vào thư viện media: `Pictures/Z30Auto` (JPG/HEIF/NEF), `Movies/Z30Auto` (MOV/MP4).
 - Lọc loại file: Tất cả / JPG / RAW / Video.
 - Tự reconnect (backoff 2 s → 15 s), notification tiến trình + nút dừng.
+- Bắt ảnh mới nhanh: hỏi `NikonGetEvent 0x90C7` mỗi 1 s (poll 4 s làm dự phòng).
+- Resume: tải dở thì lần sau tiếp tục từ offset, không tải lại từ đầu.
 
 ## Build
 
@@ -51,7 +53,19 @@ keyPassword=...
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Có sẵn "máy ảnh giả" để test không cần máy ảnh thật (xem `_aerocam/test/` trong workspace phát triển).
+### Test với máy ảnh giả (không cần Z30)
+
+```bash
+python tools/fake_camera.py          # PTP/IP :15740 + control API :8099
+python -X utf8 - <<'PY'
+import urllib.request
+urllib.request.urlopen("http://127.0.0.1:8099/shot?name=DSC_0001.JPG&size=400000")
+PY
+# trong app: IP 10.0.2.2 (emulator) hoặc IP máy tính (điện thoại thật cùng Wi-Fi) → Tự động nhận
+```
+
+`tools/selftest.sh` chạy toàn bộ kịch bản tự động (build → emulator → cài → chụp + fault → kiểm md5 + ledger + crash).
+Đường dẫn SDK/APK trong script đang đặt cho workspace hiện tại, sửa 3 biến đầu nếu chạy máy khác.
 
 ## Cấu trúc
 
